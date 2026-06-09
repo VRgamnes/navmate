@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NavMate — Marine Navigation</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+<style>
+:root {
+  --navy: #07111f;
+  --navy-mid: #0d1e32;
+  --navy-panel: rgba(7,17,31,0.95);
+  --blue: #1a6fa3;
+  --blue-light: #2a9fd6;
+  --teal: #0d8a7a;
+  --amber: #e8a020;
+  --white: #e8f0f8;
+  --muted: #5a7a9a;
+  --danger: #c0392b;
+  --success: #2ecc71;
+  --border: rgba(42,159,214,0.2);
+  --panel-w: 230px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{font-family:'Courier New',monospace;background:var(--navy);color:var(--white);display:flex;flex-direction:column}
+
+/* TOP BAR */
+#topbar{display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--navy-mid);border-bottom:1px solid var(--border);flex-shrink:0;z-index:2000;flex-wrap:wrap}
+.logo{font-size:16px;font-weight:bold;color:var(--blue-light);letter-spacing:3px;margin-right:4px}
+.logo span{color:var(--amber)}
+.tile-btns{display:flex;gap:4px}
+.tbn{background:none;border:1px solid var(--border);color:var(--muted);padding:3px 8px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:10px;letter-spacing:1px;text-transform:uppercase}
+.tbn.on{border-color:var(--blue-light);color:var(--blue-light);background:rgba(42,159,214,0.1)}
+.gps-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex-shrink:0}
+.gps-dot.on{background:var(--success);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+#gpstext{font-size:10px;color:var(--muted)}
+.spacer{flex:1}
+
+/* MAIN */
+#main{flex:1;display:flex;overflow:hidden;position:relative}
+#map{flex:1;z-index:1}
+
+/* SIDE PANEL */
+#panel{width:var(--panel-w);background:var(--navy-panel);border-left:1px solid var(--border);display:flex;flex-direction:column;overflow-y:auto;z-index:100;flex-shrink:0}
+.sec{padding:10px 12px;border-bottom:1px solid var(--border)}
+.sec-title{font-size:9px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin-bottom:8px}
+
+/* COMPASS */
+.compass-wrap{display:flex;justify-content:center;margin-bottom:6px}
+#needle{transform-origin:45px 45px;transition:transform .4s ease}
+
+/* INSTRUMENTS */
+.igrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.inst{background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:5px;padding:7px;text-align:center}
+.il{font-size:9px;color:var(--muted);letter-spacing:1px;text-transform:uppercase}
+.iv{font-size:18px;font-weight:bold;color:var(--blue-light);margin:2px 0;line-height:1}
+.iu{font-size:9px;color:var(--muted)}
+
+/* WEATHER PANEL */
+.wx-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
+.wx-card{background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:5px;padding:7px;text-align:center}
+.wx-val{font-size:16px;font-weight:bold;color:#7ec8e3;margin:2px 0}
+.wx-lbl{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+.wx-forecast{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
+.wx-hour{flex-shrink:0;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:4px;padding:5px 6px;text-align:center;min-width:44px}
+.wx-hour .wh-time{font-size:9px;color:var(--muted)}
+.wx-hour .wh-val{font-size:12px;color:var(--blue-light);font-weight:bold}
+.wx-hour .wh-icon{font-size:14px}
+
+/* REPORTS */
+.report-btns{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:8px}
+.rpt-btn{border:1px solid var(--border);background:rgba(255,255,255,0.03);color:var(--white);border-radius:5px;padding:7px 4px;cursor:pointer;font-family:inherit;font-size:10px;text-align:center;transition:background .2s}
+.rpt-btn:hover{background:rgba(42,159,214,0.15)}
+.rpt-btn.sel{border-color:var(--amber);background:rgba(232,160,32,0.15);color:var(--amber)}
+.report-list{max-height:140px;overflow-y:auto}
+.rpt-item{display:flex;align-items:flex-start;gap:6px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.05);font-size:11px}
+.rpt-item .ri-icon{font-size:16px;flex-shrink:0}
+.rpt-item .ri-info{flex:1}
+.rpt-item .ri-type{color:var(--white);font-weight:bold}
+.rpt-item .ri-meta{color:var(--muted);font-size:9px}
+.rpt-item .ri-del{background:none;border:none;color:var(--danger);cursor:pointer;font-size:12px;padding:0 2px}
+
+/* WAYPOINTS */
+.wp-list{max-height:130px;overflow-y:auto}
+.wp-item{display:flex;align-items:center;justify-content:space-between;padding:5px 2px;border-bottom:1px solid rgba(255,255,255,0.05);font-size:11px}
+.wp-del{background:none;border:none;color:var(--danger);cursor:pointer;font-size:13px;padding:0 3px}
+
+/* BUTTONS */
+.btn{display:block;width:100%;padding:7px;border:1px solid var(--border);background:rgba(42,159,214,0.08);color:var(--blue-light);border-radius:5px;cursor:pointer;font-family:inherit;font-size:10px;letter-spacing:1px;text-transform:uppercase;transition:background .2s;margin-top:5px}
+.btn:hover{background:rgba(42,159,214,0.2)}
+.btn.red{border-color:rgba(192,57,43,.4);color:#e74c3c;background:rgba(192,57,43,.08)}
+.btn.red:hover{background:rgba(192,57,43,.2)}
+.btn.grn{border-color:rgba(46,204,113,.4);color:var(--success);background:rgba(46,204,113,.08)}
+
+/* ALERT */
+#alertBar{padding:6px 16px;font-size:11px;text-align:center;display:none;flex-shrink:0}
+#alertBar.show{display:block}
+#alertBar.warn{background:rgba(232,160,32,.2);color:var(--amber);border-top:1px solid var(--amber)}
+#alertBar.danger{background:rgba(192,57,43,.2);color:#e74c3c;border-top:1px solid #e74c3c;animation:blink 1s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.5}}
+
+/* BOTTOM BAR */
+#bottombar{display:flex;align-items:center;padding:6px 12px;background:var(--navy-mid);border-top:1px solid var(--border);z-index:1000;flex-shrink:0;gap:10px}
+#coords{font-size:10px;color:var(--muted);flex:1}
+
+/* MODAL */
+#modal{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);z-index:5000;display:none;align-items:center;justify-content:center}
+#modal.open{display:flex}
+.modal-box{background:var(--navy-mid);border:1px solid var(--border);border-radius:10px;padding:20px;width:280px;max-width:90vw}
+.modal-title{font-size:14px;color:var(--blue-light);margin-bottom:12px;letter-spacing:1px}
+.modal-input{width:100%;background:rgba(255,255,255,.05);border:1px solid var(--border);color:var(--white);padding:8px;border-radius:5px;font-family:inherit;font-size:13px;margin-bottom:8px}
+.modal-btns{display:flex;gap:8px;margin-top:4px}
+.modal-btn{flex:1;padding:8px;border-radius:5px;cursor:pointer;font-family:inherit;font-size:11px;letter-spacing:1px;text-transform:uppercase}
+.modal-btn.cancel{background:none;border:1px solid var(--border);color:var(--muted)}
+.modal-btn.confirm{background:rgba(42,159,214,.15);border:1px solid var(--blue-light);color:var(--blue-light)}
+
+/* Leaflet custom */
+.leaflet-control-attribution{font-size:9px!important;background:rgba(0,0,0,.5)!important;color:#666!important}
+.leaflet-control-attribution a{color:#666!important}
+.leaflet-tooltip{background:rgba(7,17,31,.9)!important;border:1px solid rgba(42,159,214,.4)!important;color:#e8f0f8!important;font-family:'Courier New',monospace!important;font-size:10px!important;padding:3px 7px!important;border-radius:4px!important;box-shadow:none!important}
+.leaflet-tooltip::before{display:none!important}
+
+/* Wind arrow on map */
+.wind-arrow{color:var(--blue-light);font-size:11px;display:flex;flex-direction:column;align-items:center;gap:1px;white-space:nowrap;pointer-events:none}
+
+/* Report popup on map */
+.rpt-popup{background:var(--navy-mid);border:1px solid var(--amber);color:var(--white);font-family:'Courier New',monospace;font-size:11px;padding:6px 10px;border-radius:6px;min-width:130px}
+.rpt-popup strong{color:var(--amber)}
+
+/* Firebase config notice */
+#fbNotice{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--navy-mid);border:1px solid var(--amber);border-radius:10px;padding:20px;max-width:340px;z-index:3000;font-size:12px;line-height:1.7;display:none}
+#fbNotice.show{display:block}
+#fbNotice h3{color:var(--amber);margin-bottom:8px}
+#fbNotice code{background:rgba(255,255,255,.08);padding:2px 5px;border-radius:3px;font-size:11px}
+#fbNotice button{margin-top:10px}
+</style>
+</head>
+<body>
+
+<!-- ═══ TOP BAR ═══ -->
+<div id="topbar">
+  <div class="logo">NAV<span>MATE</span></div>
+  <div class="tile-btns">
+    <button class="tbn on" id="tnNauti" onclick="setTile('nauti')">Nautical</button>
+    <button class="tbn" id="tnSat" onclick="setTile('sat')">Satellite</button>
+    <button class="tbn" id="tnOSM" onclick="setTile('osm')">Street</button>
+  </div>
+  <div class="spacer"></div>
+  <div class="gps-dot" id="gpsDot"></div>
+  <span id="gpstext">No GPS</span>
+</div>
+
+<!-- ═══ MAIN ═══ -->
+<div id="main">
+  <div id="map"></div>
+
+  <div id="panel">
+
+    <!-- COMPASS + HEADING -->
+    <div class="sec">
+      <div class="sec-title">Heading</div>
+      <div class="compass-wrap">
+        <svg id="compassSvg" width="88" height="88" viewBox="0 0 90 90">
+          <circle cx="45" cy="45" r="42" fill="none" stroke="rgba(42,159,214,0.2)" stroke-width="1"/>
+          <circle cx="45" cy="45" r="37" fill="rgba(7,17,31,0.9)" stroke="rgba(42,159,214,0.12)" stroke-width=".5"/>
+          <text x="45" y="11" text-anchor="middle" fill="#e74c3c" font-size="9" font-weight="bold" font-family="monospace">N</text>
+          <text x="80" y="48" text-anchor="middle" fill="#5a7a9a" font-size="8" font-family="monospace">E</text>
+          <text x="45" y="85" text-anchor="middle" fill="#5a7a9a" font-size="8" font-family="monospace">S</text>
+          <text x="10" y="48" text-anchor="middle" fill="#5a7a9a" font-size="8" font-family="monospace">W</text>
+          <g id="needle">
+            <polygon points="45,13 41,50 45,47 49,50" fill="#e74c3c"/>
+            <polygon points="45,77 41,50 45,53 49,50" fill="#5a7a9a"/>
+          </g>
+        </svg>
+      </div>
+      <div style="text-align:center;font-size:22px;font-weight:bold;color:var(--blue-light)" id="hdgNum">---°</div>
+    </div>
+
+    <!-- INSTRUMENTS -->
+    <div class="sec">
+      <div class="sec-title">Instruments</div>
+      <div class="igrid">
+        <div class="inst"><div class="il">Speed</div><div class="iv" id="spdVal">-.-</div><div class="iu">kts</div></div>
+        <div class="inst"><div class="il">COG</div><div class="iv" id="cogVal">---</div><div class="iu">°</div></div>
+        <div class="inst"><div class="il">Lat</div><div class="iv" id="latVal" style="font-size:11px;padding-top:5px">---</div><div class="iu"> </div></div>
+        <div class="inst"><div class="il">Lon</div><div class="iv" id="lonVal" style="font-size:11px;padding-top:5px">---</div><div class="iu"> </div></div>
+      </div>
+    </div>
+
+    <!-- WEATHER -->
+    <div class="sec">
+      <div class="sec-title">⛵ Weather <span id="wxStatus" style="color:var(--muted);font-size:9px"></span></div>
+      <div class="wx-grid">
+        <div class="wx-card"><div class="wx-lbl">Wind</div><div class="wx-val" id="wxWind">--</div><div class="wx-lbl">kts</div></div>
+        <div class="wx-card"><div class="wx-lbl">Gusts</div><div class="wx-val" id="wxGust">--</div><div class="wx-lbl">kts</div></div>
+        <div class="wx-card"><div class="wx-lbl">Dir</div><div class="wx-val" id="wxWindDir" style="font-size:13px">---</div><div class="wx-lbl"> </div></div>
+        <div class="wx-card"><div class="wx-lbl">Waves</div><div class="wx-val" id="wxWave">--</div><div class="wx-lbl">ft</div></div>
+      </div>
+      <div class="wx-grid" style="margin-bottom:6px">
+        <div class="wx-card"><div class="wx-lbl">Temp</div><div class="wx-val" id="wxTemp">--</div><div class="wx-lbl">°F</div></div>
+        <div class="wx-card"><div class="wx-lbl">Precip</div><div class="wx-val" id="wxPrecip">--</div><div class="wx-lbl">%</div></div>
+      </div>
+      <div class="sec-title" style="margin-top:4px">6-hour forecast</div>
+      <div class="wx-forecast" id="wxForecast"></div>
+    </div>
+
+    <!-- CROWD REPORTS -->
+    <div class="sec">
+      <div class="sec-title">⚠ Report a Hazard</div>
+      <div class="report-btns">
+        <button class="rpt-btn" data-type="shallow" data-icon="🌊" onclick="selectReport(this)">🌊 Shallow</button>
+        <button class="rpt-btn" data-type="debris" data-icon="🪵" onclick="selectReport(this)">🪵 Debris</button>
+        <button class="rpt-btn" data-type="traffic" data-icon="⛵" onclick="selectReport(this)">⛵ Traffic</button>
+        <button class="rpt-btn" data-type="danger" data-icon="⚡" onclick="selectReport(this)">⚡ Danger</button>
+        <button class="rpt-btn" data-type="anchor" data-icon="⚓" onclick="selectReport(this)">⚓ Anchor OK</button>
+        <button class="rpt-btn" data-type="fuel" data-icon="⛽" onclick="selectReport(this)">⛽ Fuel</button>
+      </div>
+      <div style="font-size:10px;color:var(--muted);margin-bottom:6px" id="rptInstruct">Select a type, then tap the map</div>
+      <div class="sec-title">Live Reports</div>
+      <div class="report-list" id="rptList"><div style="font-size:10px;color:var(--muted)">Loading...</div></div>
+    </div>
+
+    <!-- WAYPOINTS -->
+    <div class="sec">
+      <div class="sec-title">Waypoints <span id="wpCount" style="color:var(--muted)">(0)</span></div>
+      <div class="wp-list" id="wpList"><div style="font-size:10px;color:var(--muted)">Long-press map to add</div></div>
+    </div>
+
+    <!-- TRIP LOG -->
+    <div class="sec">
+      <div class="sec-title">Trip Log</div>
+      <div class="igrid">
+        <div class="inst"><div class="il">Dist</div><div class="iv" id="distVal">0.0</div><div class="iu">nm</div></div>
+        <div class="inst"><div class="il">Time</div><div class="iv" id="timeVal" style="font-size:13px;padding-top:4px">00:00</div><div class="iu"> </div></div>
+      </div>
+      <div style="display:flex;gap:5px;margin-top:6px">
+        <button class="btn" style="margin:0" onclick="toggleTrip()" id="tripBtn">▶ Start</button>
+        <button class="btn red" style="margin:0" onclick="resetTrip()">■ Reset</button>
+      </div>
+    </div>
+
+    <!-- CONTROLS -->
+    <div class="sec">
+      <button class="btn" onclick="centerOnMe()">⊕ Center on Me</button>
+      <button class="btn grn" id="simBtn" onclick="toggleSim()">▶ Demo Sail</button>
+      <button class="btn" onclick="clearWaypoints()">✕ Clear Waypoints</button>
+    </div>
+
+  </div><!-- /panel -->
+
+  <!-- Firebase Setup Notice -->
+  <div id="fbNotice">
+    <h3>🔥 Firebase Setup Needed</h3>
+    <p>To enable live crowd reports shared between all users, you need to connect a free Firebase Realtime Database.</p>
+    <p style="margin-top:8px">Open this file in a text editor and find the line:<br><code>PASTE_YOUR_FIREBASE_CONFIG_HERE</code><br>Replace it with your Firebase config object. See the README section below the app code.</p>
+    <p style="margin-top:8px;color:var(--muted)">Until then, reports are saved locally only (this browser tab).</p>
+    <button class="btn" onclick="document.getElementById('fbNotice').classList.remove('show')">Got It — Use Local Mode</button>
+  </div>
+</div>
+
+<!-- ALERT BAR -->
+<div id="alertBar"></div>
+
+<!-- BOTTOM BAR -->
+<div id="bottombar">
+  <div id="coords">Tap map to drop waypoint · Select hazard type to report</div>
+  <div id="modeLabel" style="font-size:10px;color:var(--muted)">Normal</div>
+</div>
+
+<!-- REPORT NOTE MODAL -->
+<div id="modal">
+  <div class="modal-box">
+    <div class="modal-title" id="modalTitle">Add Note (optional)</div>
+    <input class="modal-input" id="modalNote" placeholder="e.g. 2ft depth, avoid starboard side..." maxlength="80"/>
+    <div class="modal-btns">
+      <button class="modal-btn cancel" onclick="closeModal(false)">Cancel</button>
+      <button class="modal-btn confirm" onclick="closeModal(true)">Post Report</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════
+//  FIREBASE CONFIG — replace this object with yours from
+//  Firebase Console → Project Settings → Your Apps → SDK
+//  Set up Realtime Database in "test mode" for open access
+// ════════════════════════════════════════════════════════
+const FB_CONFIG = "PASTE_YOUR_FIREBASE_CONFIG_HERE";
+// Example of what it should look like:
+// const FB_CONFIG = {
+//   apiKey: "AIza...",
+//   authDomain: "your-app.firebaseapp.com",
+//   databaseURL: "https://your-app-default-rtdb.firebaseio.com",
+//   projectId: "your-app",
+//   storageBucket: "your-app.appspot.com",
+//   messagingSenderId: "123456",
+//   appId: "1:123456:web:abcdef"
+// };
+
+const USE_FIREBASE = (typeof FB_CONFIG === 'object');
+let db = null;
+let reportsRef = null;
+
+if (USE_FIREBASE) {
+  try {
+    firebase.initializeApp(FB_CONFIG);
+    db = firebase.database();
+    reportsRef = db.ref('navmate/reports');
+  } catch(e) { console.warn('Firebase init failed:', e); }
+} else {
+  setTimeout(() => document.getElementById('fbNotice').classList.add('show'), 1500);
+}
+
+// ════════════════════════════════════════════════════════
+//  MAP SETUP
+// ════════════════════════════════════════════════════════
+const map = L.map('map', { zoomControl: true }).setView([40.7589, -74.0], 11);
+
+const tileBase = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' });
+const tileSea  = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { maxZoom:18, opacity:.85, attribution:'© OpenSeaMap' });
+tileBase.addTo(map);
+tileSea.addTo(map);
+
+let currentTile = 'nauti';
+function setTile(m) {
+  currentTile = m;
+  document.querySelectorAll('.tbn').forEach(b => b.classList.remove('on'));
+  if (m === 'nauti') {
+    document.getElementById('tnNauti').classList.add('on');
+    if (!map.hasLayer(tileSea)) tileSea.addTo(map);
+  } else {
+    document.getElementById(m === 'sat' ? 'tnSat' : 'tnOSM').classList.add('on');
+    if (map.hasLayer(tileSea)) map.removeLayer(tileSea);
+  }
+}
+
+// ════════════════════════════════════════════════════════
+//  BOAT MARKER
+// ════════════════════════════════════════════════════════
+const mkBoat = L.divIcon({
+  html:`<div id="boatDiv" style="filter:drop-shadow(0 0 5px rgba(42,159,214,.7))"><svg xmlns="http://www.w3.org/2000/svg" width="28" height="36" viewBox="0 0 28 36"><polygon points="14,2 23,28 14,22 5,28" fill="#2a9fd6" stroke="#fff" stroke-width="1.2"/><circle cx="14" cy="22" r="2.5" fill="#fff"/></svg></div>`,
+  iconSize:[28,36], iconAnchor:[14,22], className:''
+});
+let boatM = L.marker([40.7589,-74.0], {icon:mkBoat, zIndexOffset:1000}).addTo(map);
+let boatHdg = 45;
+
+function setBoat(lat, lng, hdg) {
+  boatHdg = hdg || 0;
+  boatM.setLatLng([lat,lng]);
+  const d = boatM.getElement();
+  if (d) d.querySelector('#boatDiv').style.transform = `rotate(${hdg}deg)`;
+  document.getElementById('needle').style.transform = `rotate(${hdg}deg)`;
+  document.getElementById('hdgNum').textContent = `${Math.round(hdg)}°`;
+}
+
+// ════════════════════════════════════════════════════════
+//  WAYPOINTS
+// ════════════════════════════════════════════════════════
+let waypoints=[], wpMarkers=[], routeLine=null, wpN=1;
+let addingWP = false;
+
+// Long-press to add waypoint
+let pressTimer = null;
+map.on('mousedown touchstart', e => {
+  pressTimer = setTimeout(() => { if (!selReportType) addWP(e.latlng); }, 600);
+});
+map.on('mouseup touchend mousemove', () => clearTimeout(pressTimer));
+
+map.on('click', e => {
+  if (selReportType) { openModal(e.latlng); }
+});
+
+function addWP(ll) {
+  const name = `WP ${wpN++}`;
+  waypoints.push({lat:ll.lat, lng:ll.lng, name});
+  const m = L.circleMarker([ll.lat,ll.lng],{radius:6,fillColor:'#e8a020',color:'#fff',weight:1.5,fillOpacity:1})
+    .bindTooltip(name,{permanent:true,direction:'top',offset:[0,-10]}).addTo(map);
+  wpMarkers.push(m);
+  drawRoute(); renderWPs();
+}
+
+function drawRoute() {
+  if (routeLine) map.removeLayer(routeLine);
+  if (waypoints.length < 2) return;
+  routeLine = L.polyline(waypoints.map(w=>[w.lat,w.lng]),{color:'#e8a020',weight:1.5,dashArray:'5 4',opacity:.7}).addTo(map);
+}
+
+function renderWPs() {
+  document.getElementById('wpCount').textContent = `(${waypoints.length})`;
+  const el = document.getElementById('wpList');
+  if (!waypoints.length) { el.innerHTML = '<div style="font-size:10px;color:var(--muted)">Long-press map to add</div>'; return; }
+  el.innerHTML = waypoints.map((w,i)=>{
+    const d = boatM ? haversine(boatM.getLatLng().lat,boatM.getLatLng().lng,w.lat,w.lng).toFixed(1) : '--';
+    return `<div class="wp-item"><span style="flex:1">${w.name}</span><span style="color:var(--muted);font-size:9px">${d}nm</span><button class="wp-del" onclick="delWP(${i})">×</button></div>`;
+  }).join('');
+}
+
+function delWP(i) { waypoints.splice(i,1); map.removeLayer(wpMarkers[i]); wpMarkers.splice(i,1); drawRoute(); renderWPs(); }
+function clearWaypoints() { wpMarkers.forEach(m=>map.removeLayer(m)); waypoints=[]; wpMarkers=[]; if(routeLine){map.removeLayer(routeLine);routeLine=null;} renderWPs(); }
+
+// ════════════════════════════════════════════════════════
+//  CROWD REPORTS
+// ════════════════════════════════════════════════════════
+let selReportType = null, selReportIcon = null;
+let reportMarkers = {}, localReports = [];
+let pendingLatLng = null;
+
+const reportColors = { shallow:'#3498db', debris:'#8b4513', traffic:'#27ae60', danger:'#e74c3c', anchor:'#9b59b6', fuel:'#f39c12' };
+
+function selectReport(btn) {
+  document.querySelectorAll('.rpt-btn').forEach(b=>b.classList.remove('sel'));
+  if (selReportType === btn.dataset.type) {
+    selReportType = null; selReportIcon = null;
+    document.getElementById('rptInstruct').textContent = 'Select a type, then tap the map';
+    document.getElementById('modeLabel').textContent = 'Normal';
+    map.getContainer().style.cursor = '';
+    return;
+  }
+  btn.classList.add('sel');
+  selReportType = btn.dataset.type;
+  selReportIcon = btn.dataset.icon;
+  document.getElementById('rptInstruct').textContent = `Tap map to place ${btn.dataset.icon} ${btn.dataset.type}`;
+  document.getElementById('modeLabel').textContent = '📍 Place Report';
+  map.getContainer().style.cursor = 'crosshair';
+}
+
+function openModal(latlng) {
+  pendingLatLng = latlng;
+  document.getElementById('modalTitle').textContent = `${selReportIcon} ${selReportType} report`;
+  document.getElementById('modalNote').value = '';
+  document.getElementById('modal').classList.add('open');
+}
+
+function closeModal(doPost) {
+  document.getElementById('modal').classList.remove('open');
+  if (doPost && pendingLatLng) postReport(pendingLatLng, document.getElementById('modalNote').value.trim());
+  selReportType = null; selReportIcon = null;
+  document.querySelectorAll('.rpt-btn').forEach(b=>b.classList.remove('sel'));
+  document.getElementById('rptInstruct').textContent = 'Select a type, then tap the map';
+  document.getElementById('modeLabel').textContent = 'Normal';
+  map.getContainer().style.cursor = '';
+}
+
+function postReport(latlng, note) {
+  const report = {
+    type: selReportType, icon: selReportIcon,
+    lat: latlng.lat, lng: latlng.lng,
+    note: note || '',
+    ts: Date.now()
+  };
+  if (USE_FIREBASE && reportsRef) {
+    reportsRef.push(report);
+  } else {
+    report.id = 'local_' + Date.now();
+    localReports.push(report);
+    addReportMarker(report);
+    renderReports(localReports);
+  }
+}
+
+function addReportMarker(r) {
+  const color = reportColors[r.type] || '#aaa';
+  const icon = L.divIcon({
+    html:`<div style="background:${color};color:#fff;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:14px;border:2px solid #fff;box-shadow:0 0 6px rgba(0,0,0,.5)">${r.icon}</div>`,
+    iconSize:[28,28], iconAnchor:[14,14], className:''
+  });
+  const m = L.marker([r.lat,r.lng],{icon})
+    .bindPopup(`<div class="rpt-popup"><strong>${r.icon} ${r.type}</strong>${r.note?'<br>'+r.note:''}<br><span style="color:var(--muted);font-size:9px">${timeAgo(r.ts)}</span></div>`, {className:'rpt-popup-wrap'})
+    .addTo(map);
+  if (reportMarkers[r.id]) map.removeLayer(reportMarkers[r.id]);
+  reportMarkers[r.id] = m;
+}
+
+function renderReports(reports) {
+  const el = document.getElementById('rptList');
+  if (!reports || !reports.length) { el.innerHTML = '<div style="font-size:10px;color:var(--muted)">No reports yet</div>'; return; }
+  const sorted = [...reports].sort((a,b)=>b.ts-a.ts).slice(0,12);
+  el.innerHTML = sorted.map(r=>`
+    <div class="rpt-item">
+      <span class="ri-icon">${r.icon}</span>
+      <div class="ri-info">
+        <div class="ri-type">${r.type}</div>
+        ${r.note?`<div class="ri-meta">${r.note}</div>`:''}
+        <div class="ri-meta">${timeAgo(r.ts)}</div>
+      </div>
+    </div>`).join('');
+}
+
+function timeAgo(ts) {
+  const s = Math.floor((Date.now()-ts)/1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s/60)}m ago`;
+  if (s < 86400) return `${Math.floor(s/3600)}h ago`;
+  return `${Math.floor(s/86400)}d ago`;
+}
+
+// Firebase listener
+if (USE_FIREBASE && reportsRef) {
+  reportsRef.on('value', snap => {
+    const data = snap.val();
+    const reports = data ? Object.entries(data).map(([id,r])=>({...r,id})) : [];
+    // Add markers for new ones
+    reports.forEach(r => { if (!reportMarkers[r.id]) addReportMarker(r); });
+    // Remove stale
+    Object.keys(reportMarkers).forEach(id => { if (!reports.find(r=>r.id===id)) { map.removeLayer(reportMarkers[id]); delete reportMarkers[id]; }});
+    renderReports(reports);
+  });
+  document.getElementById('rptList').innerHTML = '<div style="font-size:10px;color:var(--success)">🔥 Connected — live reports</div>';
+}
+
+// ════════════════════════════════════════════════════════
+//  WEATHER — Open-Meteo (100% free, no key needed)
+// ════════════════════════════════════════════════════════
+let wxLat = 40.7589, wxLng = -74.0;
+let windArrowLayer = null;
+
+const wxDirLabels = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+function degToCard(d) { return wxDirLabels[Math.round(d/22.5)%16]; }
+function mpsToKts(v) { return (v * 1.944).toFixed(1); }
+function mToFt(v) { return (v * 3.281).toFixed(1); }
+function cToF(v) { return ((v * 9/5) + 32).toFixed(0); }
+
+async function fetchWeather(lat, lng) {
+  wxLat = lat; wxLng = lng;
+  document.getElementById('wxStatus').textContent = 'fetching...';
+  try {
+    const url = `https://api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lng}&current=wind_speed_10m,wind_gusts_10m,wind_direction_10m,wave_height,temperature_2m,precipitation_probability&hourly=wind_speed_10m,wind_direction_10m,wave_height,precipitation_probability&temperature_unit=celsius&wind_speed_unit=ms&timezone=auto&forecast_days=1&models=best_match`;
+    const r = await fetch(url);
+    const d = await r.json();
+    if (d.error) throw new Error(d.reason);
+    const c = d.current;
+    document.getElementById('wxWind').textContent    = mpsToKts(c.wind_speed_10m);
+    document.getElementById('wxGust').textContent    = mpsToKts(c.wind_gusts_10m);
+    document.getElementById('wxWindDir').textContent = degToCard(c.wind_direction_10m) + ' ' + c.wind_direction_10m + '°';
+    document.getElementById('wxWave').textContent    = mToFt(c.wave_height || 0);
+    document.getElementById('wxTemp').textContent    = cToF(c.temperature_2m);
+    document.getElementById('wxPrecip').textContent  = c.precipitation_probability || 0;
+    document.getElementById('wxStatus').textContent  = '✓ live';
+    // Wind alerts
+    const kts = parseFloat(mpsToKts(c.wind_speed_10m));
+    if (kts >= 34) showAlert('danger', `⚠ GALE WARNING — winds ${kts} kts`);
+    else if (kts >= 22) showAlert('warn', `⚡ Small craft advisory — winds ${kts} kts`);
+    else clearAlert();
+    // Forecast strip
+    buildForecast(d.hourly);
+    // Wind arrows on map
+    drawWindArrows(lat, lng, c.wind_direction_10m, parseFloat(mpsToKts(c.wind_speed_10m)));
+  } catch(e) {
+    document.getElementById('wxStatus').textContent = '✗ offline';
+    console.warn('Weather fetch failed:', e);
+  }
+}
+
+function buildForecast(hourly) {
+  const now = new Date();
+  const el = document.getElementById('wxForecast');
+  const icons = (spd) => spd < 10 ? '🌤' : spd < 20 ? '💨' : spd < 34 ? '🌬' : '⛈';
+  let html = '';
+  for (let i = 0; i < Math.min(hourly.time.length, 7); i++) {
+    const t = new Date(hourly.time[i]);
+    if (t < now) continue;
+    const kts = parseFloat(mpsToKts(hourly.wind_speed_10m[i]));
+    const h = t.getHours();
+    html += `<div class="wx-hour"><div class="wh-time">${h}:00</div><div class="wh-icon">${icons(kts)}</div><div class="wh-val">${kts.toFixed(0)}kt</div></div>`;
+  }
+  el.innerHTML = html || '<div style="font-size:10px;color:var(--muted)">No forecast</div>';
+}
+
+function drawWindArrows(lat, lng, dir, kts) {
+  if (windArrowLayer) map.removeLayer(windArrowLayer);
+  const arrow = `<div class="wind-arrow" style="transform:rotate(${dir}deg);color:${kts>22?'#e74c3c':kts>10?'#f39c12':'#2a9fd6'}">
+    <span style="font-size:18px">↓</span></div>`;
+  const icon = L.divIcon({ html: arrow, iconSize:[30,30], iconAnchor:[15,15], className:'' });
+  windArrowLayer = L.marker([lat, lng], {icon, zIndexOffset:-100, interactive:false}).addTo(map);
+}
+
+// Auto-refresh weather every 10 min
+setInterval(() => fetchWeather(wxLat, wxLng), 600000);
+
+// ════════════════════════════════════════════════════════
+//  GPS + TRIP LOG
+// ════════════════════════════════════════════════════════
+let trackPts=[], trackLine=null, tripDist=0, tripOn=false, tripStart=null, timerIv=null;
+
+function toggleTrip() {
+  tripOn = !tripOn;
+  document.getElementById('tripBtn').textContent = tripOn ? '⏸ Pause' : '▶ Start';
+  if (tripOn && !tripStart) { tripStart = Date.now(); runTimer(); }
+}
+function resetTrip() {
+  tripOn=false; tripDist=0; trackPts=[]; tripStart=null;
+  clearInterval(timerIv);
+  document.getElementById('distVal').textContent='0.0';
+  document.getElementById('timeVal').textContent='00:00';
+  document.getElementById('tripBtn').textContent='▶ Start';
+  if(trackLine){map.removeLayer(trackLine);trackLine=null;}
+}
+function runTimer() {
+  clearInterval(timerIv);
+  timerIv = setInterval(()=>{
+    if(!tripStart||!tripOn) return;
+    const s=Math.floor((Date.now()-tripStart)/1000), m=Math.floor(s/60);
+    document.getElementById('timeVal').textContent=`${String(m).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+  },1000);
+}
+
+function addTrackPt(lat, lng) {
+  if (!tripOn) return;
+  if (trackPts.length) tripDist += haversine(trackPts[trackPts.length-1][0],trackPts[trackPts.length-1][1],lat,lng);
+  trackPts.push([lat,lng]);
+  document.getElementById('distVal').textContent = tripDist.toFixed(2);
+  if(trackLine) map.removeLayer(trackLine);
+  if(trackPts.length>1) { trackLine=L.polyline(trackPts,{color:'#2a9fd6',weight:2,opacity:.6}).addTo(map); trackLine.bringToBack(); }
+}
+
+function haversine(la1,lo1,la2,lo2) {
+  const R=3440.065, dLa=(la2-la1)*Math.PI/180, dLo=(lo2-lo1)*Math.PI/180;
+  const a=Math.sin(dLa/2)**2+Math.cos(la1*Math.PI/180)*Math.cos(la2*Math.PI/180)*Math.sin(dLo/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+
+let lastGPS = null;
+function onGPS(pos) {
+  const {latitude:lat,longitude:lng,heading,speed} = pos.coords;
+  document.getElementById('gpsDot').classList.add('on');
+  document.getElementById('gpstext').textContent = 'GPS';
+  const hdg = heading||0, kts = speed?(speed*1.944).toFixed(1):'0.0';
+  setBoat(lat,lng,hdg);
+  document.getElementById('spdVal').textContent=kts;
+  document.getElementById('cogVal').textContent=Math.round(hdg);
+  document.getElementById('latVal').textContent=lat.toFixed(4);
+  document.getElementById('lonVal').textContent=lng.toFixed(4);
+  document.getElementById('coords').textContent=`${lat.toFixed(5)}°N  ${lng.toFixed(5)}°W`;
+  addTrackPt(lat,lng); renderWPs();
+  if (!lastGPS || haversine(lastGPS[0],lastGPS[1],lat,lng)>0.5) { fetchWeather(lat,lng); lastGPS=[lat,lng]; }
+  if(parseFloat(kts)>25) showAlert('danger',`⚠ Speed ${kts} kts`); else if (!document.getElementById('wxWind').textContent.includes('--')) {}
+}
+
+function centerOnMe() {
+  if (navigator.geolocation) navigator.geolocation.getCurrentPosition(pos=>{
+    map.setView([pos.coords.latitude,pos.coords.longitude],14); onGPS(pos);
+  });
+}
+
+if (navigator.geolocation) navigator.geolocation.watchPosition(onGPS, ()=>{ document.getElementById('gpstext').textContent='No GPS'; }, {enableHighAccuracy:true,maximumAge:2000});
+
+// ════════════════════════════════════════════════════════
+//  DEMO SIMULATION
+// ════════════════════════════════════════════════════════
+let simOn=false, simIv=null, simLat=40.7589, simLng=-74.0, simHdg=45;
+
+function toggleSim() {
+  simOn=!simOn;
+  document.getElementById('simBtn').textContent = simOn ? '■ Stop Demo' : '▶ Demo Sail';
+  if (simOn) {
+    map.setView([simLat,simLng],13);
+    document.getElementById('gpsDot').classList.add('on');
+    document.getElementById('gpstext').textContent='Demo';
+    fetchWeather(simLat,simLng);
+    simIv=setInterval(simStep,800);
+  } else {
+    clearInterval(simIv);
+  }
+}
+
+let _simTick=0;
+function simStep() {
+  _simTick++;
+  simHdg=(simHdg+(Math.random()-.5)*15+360)%360;
+  simLat+=Math.cos(simHdg*Math.PI/180)*0.0009;
+  simLng+=Math.sin(simHdg*Math.PI/180)*0.0009;
+  const kts=(4+Math.random()*4).toFixed(1);
+  setBoat(simLat,simLng,simHdg);
+  document.getElementById('spdVal').textContent=kts;
+  document.getElementById('cogVal').textContent=Math.round(simHdg);
+  document.getElementById('latVal').textContent=simLat.toFixed(4);
+  document.getElementById('lonVal').textContent=simLng.toFixed(4);
+  document.getElementById('coords').textContent=`${simLat.toFixed(5)}°N  ${simLng.toFixed(5)}°W`;
+  addTrackPt(simLat,simLng); renderWPs();
+  if(_simTick%8===0) map.panTo([simLat,simLng]);
+}
+
+// ════════════════════════════════════════════════════════
+//  ALERTS
+// ════════════════════════════════════════════════════════
+function showAlert(type,msg) { const b=document.getElementById('alertBar'); b.textContent=msg; b.className=`show ${type}`; }
+function clearAlert() { document.getElementById('alertBar').className=''; }
+
+// ════════════════════════════════════════════════════════
+//  INIT
+// ════════════════════════════════════════════════════════
+setBoat(40.7589,-74.0,45);
+document.getElementById('latVal').textContent='40.7589';
+document.getElementById('lonVal').textContent='-74.0000';
+fetchWeather(40.7589,-74.0);
+</script>
+
+<!--
+═══════════════════════════════════════════════════════════════
+  HOW TO SET UP FIREBASE FOR LIVE CROWD REPORTS
+═══════════════════════════════════════════════════════════════
+
+1. Go to https://firebase.google.com — sign in with Google (free)
+2. Click "Add project" → name it "navmate" → create
+3. In the left sidebar click "Realtime Database" → "Create database"
+   → choose "Start in test mode" (allows open read/write for 30 days,
+     good for personal use — you can tighten rules later)
+4. Click ⚙ Project Settings (gear icon) → scroll to "Your apps"
+   → click "</>" (web) → register app → copy the firebaseConfig object
+5. Open this HTML file in a text editor
+6. Find the line: const FB_CONFIG = "PASTE_YOUR_FIREBASE_CONFIG_HERE";
+7. Replace it with your config:
+   const FB_CONFIG = {
+     apiKey: "AIzaSy...",
+     authDomain: "navmate-12345.firebaseapp.com",
+     databaseURL: "https://navmate-12345-default-rtdb.firebaseio.com",
+     projectId: "navmate-12345",
+     storageBucket: "navmate-12345.appspot.com",
+     messagingSenderId: "123456789",
+     appId: "1:123456789:web:abcdef1234"
+   };
+8. Save the file and re-upload to GitHub Pages
+9. Now ANY user who opens your NavMate URL can see and post reports live!
+
+GITHUB PAGES HOSTING:
+  github.com → New repo → Upload this file as index.html
+  → Settings → Pages → main branch → Save
+  → Live at: https://YOUR-USERNAME.github.io/navmate
+
+═══════════════════════════════════════════════════════════════
+-->
+</body>
+</html>
