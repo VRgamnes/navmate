@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>NavMate — Marine Navigation</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root{
+  --navy:#07111f;--navy-mid:#0d1e32;--navy-panel:rgba(7,17,31,0.97);
+  --bl:#2a9fd6;--amber:#e8a020;--white:#e8f0f8;
+  --muted:#5a7a9a;--danger:#e74c3c;--ok:#2ecc71;--border:rgba(42,159,214,0.2);
+  --panel-w:240px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{font-family:'Courier New',monospace;background:var(--navy);color:var(--white);display:flex;flex-direction:column}
+
+/* TOPBAR */
+#topbar{display:flex;align-items:center;gap:6px;padding:5px 10px;background:var(--navy-mid);border-bottom:1px solid var(--border);flex-shrink:0;z-index:2000;flex-wrap:wrap}
+.logo{font-size:15px;font-weight:bold;color:var(--bl);letter-spacing:3px;margin-right:2px}
+.logo span{color:var(--amber)}
+.tbn{background:none;border:1px solid var(--border);color:var(--muted);padding:3px 7px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:9px;letter-spacing:1px;text-transform:uppercase}
+.tbn.on{border-color:var(--bl);color:var(--bl);background:rgba(42,159,214,0.1)}
+.gps-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex-shrink:0}
+.gps-dot.live{background:var(--ok);animation:pulse 2s infinite}
+.gps-dot.demo{background:var(--amber);animation:pulse 1.4s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+#gpstext{font-size:10px;color:var(--muted)}
+.spacer{flex:1}
+
+/* MAIN */
+#main{flex:1;display:flex;overflow:hidden;position:relative}
+#map{flex:1;z-index:1}
+
+/* PANEL */
+#panel{width:var(--panel-w);background:var(--navy-panel);border-left:1px solid var(--border);display:flex;flex-direction:column;overflow-y:auto;z-index:100;flex-shrink:0;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+.sec{padding:9px 11px;border-bottom:1px solid var(--border)}
+.stitle{font-size:9px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin-bottom:7px;display:flex;align-items:center;justify-content:space-between}
+
+/* COMPASS */
+.compass-wrap{display:flex;justify-content:center;margin-bottom:5px}
+#needle{transform-origin:45px 45px;transition:transform .5s ease}
+
+/* GRID INSTRUMENTS */
+.igrid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.inst{background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:5px;padding:6px;text-align:center}
+.il{font-size:8px;color:var(--muted);letter-spacing:1px;text-transform:uppercase}
+.iv{font-size:17px;font-weight:bold;color:var(--bl);margin:2px 0;line-height:1.1}
+.iu{font-size:8px;color:var(--muted)}
+
+/* WEATHER */
+.wx-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:6px}
+.wx-card{background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:5px;padding:6px;text-align:center}
+.wx-val{font-size:15px;font-weight:bold;color:#7ec8e3;margin:2px 0}
+.wx-lbl{font-size:8px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+.wx-forecast{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
+.wx-hour{flex-shrink:0;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:4px;padding:4px 5px;text-align:center;min-width:40px}
+.wh-time{font-size:8px;color:var(--muted)}
+.wh-val{font-size:11px;color:var(--bl);font-weight:bold}
+.wh-icon{font-size:13px}
+
+/* ANCHOR ALARM */
+.anchor-ring{width:100%;height:6px;background:rgba(255,255,255,0.05);border-radius:3px;margin:6px 0;overflow:hidden}
+.anchor-fill{height:100%;border-radius:3px;background:var(--ok);transition:width .5s,background .3s;width:0%}
+#anchorStatus{font-size:10px;text-align:center;color:var(--muted);margin-top:3px}
+
+/* DEPTH SOUNDER (simulated) */
+.depth-display{background:rgba(0,0,0,0.3);border:1px solid var(--border);border-radius:6px;padding:8px;text-align:center;margin-bottom:6px}
+.depth-num{font-size:28px;font-weight:bold;color:var(--bl);line-height:1}
+.depth-unit{font-size:10px;color:var(--muted)}
+.depth-bar{display:flex;align-items:flex-end;gap:2px;height:30px;margin-top:5px;justify-content:center}
+.depth-bar-seg{width:6px;background:rgba(42,159,214,0.3);border-radius:2px 2px 0 0;transition:height .3s}
+
+/* TIDES */
+.tide-card{background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:5px;padding:8px;margin-bottom:5px}
+.tide-row{display:flex;justify-content:space-between;align-items:center;font-size:11px;padding:2px 0}
+.tide-time{color:var(--bl)}
+.tide-ht{color:var(--white);font-weight:bold}
+.tide-type{color:var(--muted);font-size:9px}
+.tide-wave{font-size:18px;text-align:center;margin:4px 0}
+canvas#tideChart{width:100%;height:50px;display:block}
+
+/* SUNSET/SUNRISE */
+.sun-row{display:flex;justify-content:space-around;margin-bottom:5px}
+.sun-item{text-align:center}
+.sun-icon{font-size:18px}
+.sun-time{font-size:13px;font-weight:bold;color:var(--amber)}
+.sun-lbl{font-size:8px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+
+/* SPEED GAUGE */
+.gauge-wrap{display:flex;justify-content:center;margin-bottom:5px}
+canvas#speedGauge{display:block}
+
+/* WAYPOINTS */
+.wp-list{max-height:120px;overflow-y:auto}
+.wp-item{display:flex;align-items:center;gap:4px;padding:4px 2px;border-bottom:1px solid rgba(255,255,255,0.05);font-size:10px}
+.wp-del{background:none;border:none;color:var(--danger);cursor:pointer;font-size:12px;padding:0 2px;flex-shrink:0}
+.wp-nav{background:none;border:none;color:var(--bl);cursor:pointer;font-size:11px;padding:0 2px;flex-shrink:0}
+
+/* TRIP */
+.trip-stat{display:flex;justify-content:space-between;font-size:10px;padding:2px 0;border-bottom:1px solid rgba(255,255,255,0.04)}
+.ts-lbl{color:var(--muted)}
+.ts-val{color:var(--white);font-weight:bold}
+
+/* COMING SOON */
+.cs-wrap{position:relative}
+.cs-over{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(7,17,31,0.88);backdrop-filter:blur(3px);border-radius:5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:1px solid rgba(232,160,32,0.25);z-index:5}
+.cs-badge{background:var(--amber);color:#000;font-size:8px;font-weight:bold;letter-spacing:2px;padding:2px 8px;border-radius:20px;text-transform:uppercase}
+.cs-text{font-size:11px;color:var(--white)}
+.cs-sub{font-size:9px;color:var(--muted);text-align:center;padding:0 8px}
+
+/* BUTTONS */
+.btn{display:block;width:100%;padding:6px;border:1px solid var(--border);background:rgba(42,159,214,0.07);color:var(--bl);border-radius:5px;cursor:pointer;font-family:inherit;font-size:9px;letter-spacing:1px;text-transform:uppercase;transition:background .2s;margin-top:4px}
+.btn:hover{background:rgba(42,159,214,0.18)}
+.btn.red{border-color:rgba(231,76,60,.35);color:var(--danger);background:rgba(231,76,60,.07)}
+.btn.grn{border-color:rgba(46,204,113,.35);color:var(--ok);background:rgba(46,204,113,.07)}
+.btn.amber{border-color:rgba(232,160,32,.35);color:var(--amber);background:rgba(232,160,32,.07)}
+.btn.on{background:rgba(42,159,214,0.2);border-color:var(--bl)}
+
+/* ALERT */
+#alertBar{padding:5px 14px;font-size:11px;text-align:center;display:none;flex-shrink:0;font-weight:bold}
+#alertBar.show{display:block}
+#alertBar.warn{background:rgba(232,160,32,.18);color:var(--amber);border-top:1px solid var(--amber)}
+#alertBar.danger{background:rgba(231,76,60,.18);color:var(--danger);border-top:1px solid var(--danger);animation:blink 1s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.45}}
+
+/* BOTTOM */
+#bottombar{display:flex;align-items:center;padding:5px 10px;background:var(--navy-mid);border-top:1px solid var(--border);z-index:1000;flex-shrink:0;gap:8px}
+#coords{font-size:10px;color:var(--muted);flex:1}
+#modeLabel{font-size:9px;color:var(--muted)}
+
+/* NIGHT MODE */
+body.night{filter:brightness(0.55) saturate(0.6) sepia(0.3)}
+
+/* Leaflet overrides */
+.leaflet-control-attribution{font-size:8px!important;background:rgba(0,0,0,.5)!important;color:#555!important}
+.leaflet-control-attribution a{color:#555!important}
+.leaflet-tooltip{background:rgba(7,17,31,.92)!important;border:1px solid rgba(42,159,214,.4)!important;color:#e8f0f8!important;font-family:'Courier New',monospace!important;font-size:9px!important;padding:2px 6px!important;border-radius:4px!important;box-shadow:none!important;white-space:nowrap}
+.leaflet-tooltip::before{display:none!important}
+
+/* MOB modal */
+#mobOverlay{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(180,0,0,0.82);z-index:9000;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px}
+#mobOverlay.show{display:flex}
+#mobOverlay h2{font-size:28px;color:#fff;letter-spacing:3px;animation:blink .7s infinite}
+#mobOverlay .mob-coords{font-size:13px;color:#ffcccc}
+#mobOverlay .mob-bear{font-size:16px;color:#fff;font-weight:bold}
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <div class="logo">NAV<span>MATE</span></div>
+  <div style="display:flex;gap:3px">
+    <button class="tbn on" id="tnN" onclick="setTile('nauti')">Nautical</button>
+    <button class="tbn" id="tnS" onclick="setTile('sat')">Satellite</button>
+    <button class="tbn" id="tnO" onclick="setTile('osm')">Street</button>
+  </div>
+  <div class="spacer"></div>
+  <button class="tbn" id="nightBtn" onclick="toggleNight()" title="Night mode">🌙</button>
+  <div class="gps-dot" id="gpsDot"></div>
+  <span id="gpstext">No GPS</span>
+</div>
+
+<div id="main">
+  <div id="map"></div>
+
+  <div id="panel">
+
+    <!-- COMPASS + HDG -->
+    <div class="sec">
+      <div class="stitle">Heading</div>
+      <div class="compass-wrap">
+        <svg width="86" height="86" viewBox="0 0 90 90">
+          <circle cx="45" cy="45" r="42" fill="none" stroke="rgba(42,159,214,0.18)" stroke-width="1"/>
+          <circle cx="45" cy="45" r="36" fill="rgba(7,17,31,0.9)" stroke="rgba(42,159,214,0.1)" stroke-width=".5"/>
+          <text x="45" y="11" text-anchor="middle" fill="#e74c3c" font-size="9" font-weight="bold" font-family="monospace">N</text>
+          <text x="80" y="48" text-anchor="middle" fill="#5a7a9a" font-size="8" font-family="monospace">E</text>
+          <text x="45" y="85" text-anchor="middle" fill="#5a7a9a" font-size="8" font-family="monospace">S</text>
+          <text x="10" y="48" text-anchor="middle" fill="#5a7a9a" font-size="8" font-family="monospace">W</text>
+          <g id="needle">
+            <polygon points="45,13 41,50 45,47 49,50" fill="#e74c3c"/>
+            <polygon points="45,77 41,50 45,53 49,50" fill="#5a7a9a"/>
+          </g>
+        </svg>
+      </div>
+      <div style="text-align:center;font-size:20px;font-weight:bold;color:var(--bl)" id="hdgNum">---°</div>
+    </div>
+
+    <!-- SPEED GAUGE -->
+    <div class="sec">
+      <div class="stitle">Speed</div>
+      <div class="gauge-wrap"><canvas id="speedGauge" width="200" height="110"></canvas></div>
+    </div>
+
+    <!-- INSTRUMENTS -->
+    <div class="sec">
+      <div class="stitle">Instruments</div>
+      <div class="igrid">
+        <div class="inst"><div class="il">COG</div><div class="iv" id="cogVal">---</div><div class="iu">°</div></div>
+        <div class="inst"><div class="il">VMG</div><div class="iv" id="vmgVal">-.-</div><div class="iu">kts</div></div>
+        <div class="inst"><div class="il">Lat</div><div class="iv" id="latVal" style="font-size:10px;padding-top:5px">---</div><div class="iu"> </div></div>
+        <div class="inst"><div class="il">Lon</div><div class="iv" id="lonVal" style="font-size:10px;padding-top:5px">---</div><div class="iu"> </div></div>
+      </div>
+    </div>
+
+    <!-- WEATHER -->
+    <div class="sec">
+      <div class="stitle">Weather <span id="wxSt" style="font-size:8px;letter-spacing:0"></span></div>
+      <div class="wx-grid">
+        <div class="wx-card"><div class="wx-lbl">Wind</div><div class="wx-val" id="wxW">--</div><div class="wx-lbl">kts</div></div>
+        <div class="wx-card"><div class="wx-lbl">Gusts</div><div class="wx-val" id="wxG">--</div><div class="wx-lbl">kts</div></div>
+        <div class="wx-card"><div class="wx-lbl">Dir</div><div class="wx-val" id="wxD" style="font-size:12px">---</div><div class="wx-lbl"> </div></div>
+        <div class="wx-card"><div class="wx-lbl">Waves</div><div class="wx-val" id="wxWv">--</div><div class="wx-lbl">ft</div></div>
+      </div>
+      <div class="wx-grid" style="margin-bottom:5px">
+        <div class="wx-card"><div class="wx-lbl">Temp</div><div class="wx-val" id="wxT">--</div><div class="wx-lbl">°F</div></div>
+        <div class="wx-card"><div class="wx-lbl">Rain</div><div class="wx-val" id="wxP">--</div><div class="wx-lbl">%</div></div>
+      </div>
+      <div class="stitle" style="margin-top:3px">6-hr forecast</div>
+      <div class="wx-forecast" id="wxFc"></div>
+    </div>
+
+    <!-- SUN / MOON -->
+    <div class="sec">
+      <div class="stitle">Sun & Moon</div>
+      <div class="sun-row">
+        <div class="sun-item"><div class="sun-icon">🌅</div><div class="sun-time" id="sunRise">--:--</div><div class="sun-lbl">Sunrise</div></div>
+        <div class="sun-item"><div class="sun-icon">🌇</div><div class="sun-time" id="sunSet">--:--</div><div class="sun-lbl">Sunset</div></div>
+        <div class="sun-item"><div class="sun-icon" id="moonIcon">🌕</div><div class="sun-time" id="moonPct" style="color:var(--white)">--</div><div class="sun-lbl">Moon</div></div>
+      </div>
+      <div style="font-size:9px;color:var(--muted);text-align:center" id="dayLightLeft"></div>
+    </div>
+
+    <!-- TIDES -->
+    <div class="sec">
+      <div class="stitle">Tides <span style="font-size:8px;color:var(--muted);letter-spacing:0" id="tideNote">approx</span></div>
+      <div id="tideCards"></div>
+      <canvas id="tideChart" height="44"></canvas>
+    </div>
+
+    <!-- ANCHOR ALARM -->
+    <div class="sec">
+      <div class="stitle">⚓ Anchor Alarm <span id="anchorBadge" style="font-size:8px;color:var(--muted);letter-spacing:0">Off</span></div>
+      <div class="igrid" style="margin-bottom:5px">
+        <div class="inst"><div class="il">Radius</div><div class="iv" id="anchorRadius">100</div><div class="iu">m</div></div>
+        <div class="inst"><div class="il">Drift</div><div class="iv" id="anchorDrift">--</div><div class="iu">m</div></div>
+      </div>
+      <div class="anchor-ring"><div class="anchor-fill" id="anchorFill"></div></div>
+      <div id="anchorStatus">Drop anchor then tap Set</div>
+      <div style="display:flex;gap:4px;margin-top:4px">
+        <button class="btn amber" style="margin:0" onclick="setAnchor()">⚓ Set Here</button>
+        <button class="btn red" style="margin:0" onclick="clearAnchor()">✕ Clear</button>
+      </div>
+      <div style="display:flex;gap:4px;margin-top:4px;align-items:center">
+        <span style="font-size:9px;color:var(--muted)">Radius:</span>
+        <input type="range" id="anchorSlider" min="20" max="500" value="100" style="flex:1;accent-color:var(--amber)" oninput="anchorRadiusChange(this.value)">
+        <span style="font-size:9px;color:var(--amber)" id="anchorSliderVal">100m</span>
+      </div>
+    </div>
+
+    <!-- DEPTH SOUNDER -->
+    <div class="sec">
+      <div class="stitle">Depth Sounder <span style="font-size:8px;color:var(--amber);letter-spacing:0">simulated</span></div>
+      <div class="depth-display">
+        <div class="depth-num" id="depthNum">-.-</div>
+        <div class="depth-unit">feet</div>
+      </div>
+      <div class="depth-bar" id="depthBar"></div>
+      <div style="font-size:9px;color:var(--muted);text-align:center;margin-top:3px" id="depthWarn"></div>
+    </div>
+
+    <!-- WAYPOINTS -->
+    <div class="sec">
+      <div class="stitle">Waypoints <span id="wpCount" style="color:var(--muted);letter-spacing:0;font-size:9px">(0)</span></div>
+      <div class="wp-list" id="wpList"><div style="font-size:9px;color:var(--muted)">Long-press map to drop</div></div>
+    </div>
+
+    <!-- TRIP LOG -->
+    <div class="sec">
+      <div class="stitle">Trip Log</div>
+      <div class="trip-stat"><span class="ts-lbl">Distance</span><span class="ts-val" id="distVal">0.00 nm</span></div>
+      <div class="trip-stat"><span class="ts-lbl">Elapsed</span><span class="ts-val" id="timeVal">00:00</span></div>
+      <div class="trip-stat"><span class="ts-lbl">Avg Speed</span><span class="ts-val" id="avgSpd">-.- kts</span></div>
+      <div class="trip-stat"><span class="ts-lbl">Max Speed</span><span class="ts-val" id="maxSpd">-.- kts</span></div>
+      <div style="display:flex;gap:4px;margin-top:5px">
+        <button class="btn grn" style="margin:0" onclick="toggleTrip()" id="tripBtn">▶ Start</button>
+        <button class="btn red" style="margin:0" onclick="resetTrip()">■ Reset</button>
+      </div>
+    </div>
+
+    <!-- CROWD REPORTS — COMING SOON -->
+    <div class="sec">
+      <div class="stitle">⚠ Hazard Reports</div>
+      <div class="cs-wrap" style="height:100px">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;filter:blur(1.5px)">
+          <div style="background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:4px;padding:7px;text-align:center;font-size:9px;color:var(--muted)">🌊 Shallow</div>
+          <div style="background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:4px;padding:7px;text-align:center;font-size:9px;color:var(--muted)">🪵 Debris</div>
+          <div style="background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:4px;padding:7px;text-align:center;font-size:9px;color:var(--muted)">⛵ Traffic</div>
+          <div style="background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:4px;padding:7px;text-align:center;font-size:9px;color:var(--muted)">⚡ Danger</div>
+        </div>
+        <div class="cs-over">
+          <div class="cs-badge">Coming Soon</div>
+          <div class="cs-text">⚠ Live Hazard Reports</div>
+          <div class="cs-sub">Real-time crowd reports<br>coming in next update</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CONTROLS -->
+    <div class="sec">
+      <button class="btn" onclick="centerOnMe()">⊕ Center on Me</button>
+      <button class="btn grn" id="simBtn" onclick="toggleSim()">▶ Demo Sail</button>
+      <button class="btn red" id="mobBtn" onclick="triggerMOB()">🆘 MAN OVERBOARD</button>
+      <button class="btn" onclick="clearWaypoints()">✕ Clear Waypoints</button>
+    </div>
+
+  </div><!-- /panel -->
+
+  <!-- MOB OVERLAY -->
+  <div id="mobOverlay">
+    <h2>⚠ MAN OVERBOARD ⚠</h2>
+    <div class="mob-coords" id="mobCoords"></div>
+    <div class="mob-bear" id="mobBearing"></div>
+    <button class="btn" style="width:200px;font-size:13px;padding:12px;margin-top:8px" onclick="cancelMOB()">✓ Cancel MOB</button>
+  </div>
+
+</div><!-- /main -->
+
+<div id="alertBar"></div>
+
+<div id="bottombar">
+  <div id="coords">Long-press map to drop a waypoint</div>
+  <div id="modeLabel"></div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════
+//  MAP
+// ══════════════════════════════════════════════════════
+const map = L.map('map',{zoomControl:true}).setView([40.7589,-74.0],11);
+const tileBase = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+const tileSea  = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png',{maxZoom:18,opacity:.85,attribution:'© OpenSeaMap'});
+tileBase.addTo(map); tileSea.addTo(map);
+
+function setTile(m){
+  ['tnN','tnS','tnO'].forEach(id=>document.getElementById(id).classList.remove('on'));
+  document.getElementById(m==='nauti'?'tnN':m==='sat'?'tnS':'tnO').classList.add('on');
+  if(m==='nauti'){if(!map.hasLayer(tileSea))tileSea.addTo(map);}
+  else{if(map.hasLayer(tileSea))map.removeLayer(tileSea);}
+}
+
+// Night mode
+let nightOn = false;
+function toggleNight(){
+  nightOn=!nightOn;
+  document.body.classList.toggle('night',nightOn);
+  document.getElementById('nightBtn').classList.toggle('on',nightOn);
+}
+
+// ══════════════════════════════════════════════════════
+//  BOAT MARKER
+// ══════════════════════════════════════════════════════
+const boatIcon = L.divIcon({
+  html:`<div id="boatDiv" style="filter:drop-shadow(0 0 5px rgba(42,159,214,.8))"><svg xmlns="http://www.w3.org/2000/svg" width="26" height="34" viewBox="0 0 28 36"><polygon points="14,2 23,28 14,22 5,28" fill="#2a9fd6" stroke="#fff" stroke-width="1.2"/><circle cx="14" cy="22" r="2.5" fill="#fff"/></svg></div>`,
+  iconSize:[26,34],iconAnchor:[13,22],className:''
+});
+let boatM = L.marker([40.7589,-74.0],{icon:boatIcon,zIndexOffset:1000}).addTo(map);
+let curLat=40.7589,curLng=-74.0,curHdg=0,curSpd=0;
+
+function setBoat(lat,lng,hdg,spd){
+  curLat=lat;curLng=lng;curHdg=hdg||0;curSpd=spd||0;
+  boatM.setLatLng([lat,lng]);
+  const el=boatM.getElement();
+  if(el) el.querySelector('#boatDiv').style.transform=`rotate(${hdg}deg)`;
+  document.getElementById('needle').style.transform=`rotate(${hdg}deg)`;
+  document.getElementById('hdgNum').textContent=`${Math.round(hdg)}°`;
+  drawSpeedGauge(spd);
+  checkAnchorAlarm(lat,lng);
+  updateMOB(lat,lng);
+}
+
+// ══════════════════════════════════════════════════════
+//  SPEED GAUGE (canvas)
+// ══════════════════════════════════════════════════════
+function drawSpeedGauge(kts){
+  const c=document.getElementById('speedGauge');
+  const ctx=c.getContext('2d');
+  const w=c.width,h=c.height,cx=w/2,cy=h-10,r=80;
+  ctx.clearRect(0,0,w,h);
+  // arc background
+  const startA=Math.PI,endA=0;
+  ctx.beginPath();ctx.arc(cx,cy,r,startA,endA);
+  ctx.strokeStyle='rgba(42,159,214,0.12)';ctx.lineWidth=14;ctx.stroke();
+  // colored fill
+  const maxKts=20;
+  const pct=Math.min(kts/maxKts,1);
+  const fillEnd=Math.PI-(Math.PI*pct);
+  const color=kts>15?'#e74c3c':kts>10?'#e8a020':'#2a9fd6';
+  ctx.beginPath();ctx.arc(cx,cy,r,Math.PI,Math.PI-Math.PI*pct,false);
+  ctx.strokeStyle=color;ctx.lineWidth=14;ctx.lineCap='round';ctx.stroke();
+  // tick marks
+  for(let i=0;i<=20;i+=5){
+    const a=Math.PI-(Math.PI*(i/20));
+    const x1=cx+(r-20)*Math.cos(a),y1=cy+(r-20)*Math.sin(a);
+    const x2=cx+(r-8)*Math.cos(a),y2=cy+(r-8)*Math.sin(a);
+    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);
+    ctx.strokeStyle='rgba(42,159,214,0.4)';ctx.lineWidth=1.5;ctx.stroke();
+    const lx=cx+(r-32)*Math.cos(a),ly=cy+(r-32)*Math.sin(a);
+    ctx.fillStyle='#5a7a9a';ctx.font='8px Courier New';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(i,lx,ly);
+  }
+  // value
+  ctx.fillStyle=color;ctx.font='bold 22px Courier New';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(kts.toFixed(1),cx,cy-22);
+  ctx.fillStyle='#5a7a9a';ctx.font='9px Courier New';
+  ctx.fillText('kts',cx,cy-6);
+}
+drawSpeedGauge(0);
+
+// ══════════════════════════════════════════════════════
+//  WAYPOINTS
+// ══════════════════════════════════════════════════════
+let waypoints=[],wpMarkers=[],routeLine=null,wpN=1;
+let pressTimer=null;
+map.on('mousedown touchstart',e=>{pressTimer=setTimeout(()=>addWP(e.latlng),550);});
+map.on('mouseup touchend mousemove',()=>clearTimeout(pressTimer));
+
+function addWP(ll){
+  const name=`WP${wpN++}`;
+  waypoints.push({lat:ll.lat,lng:ll.lng,name});
+  const m=L.circleMarker([ll.lat,ll.lng],{radius:6,fillColor:'#e8a020',color:'#fff',weight:1.5,fillOpacity:1})
+    .bindTooltip(name,{permanent:true,direction:'top',offset:[0,-9]}).addTo(map);
+  wpMarkers.push(m);
+  drawRoute();renderWPs();
+}
+function drawRoute(){
+  if(routeLine)map.removeLayer(routeLine);
+  if(waypoints.length<2)return;
+  routeLine=L.polyline(waypoints.map(w=>[w.lat,w.lng]),{color:'#e8a020',weight:1.5,dashArray:'5 4',opacity:.7}).addTo(map);
+}
+function renderWPs(){
+  document.getElementById('wpCount').textContent=`(${waypoints.length})`;
+  const el=document.getElementById('wpList');
+  if(!waypoints.length){el.innerHTML='<div style="font-size:9px;color:var(--muted)">Long-press map to drop</div>';return;}
+  el.innerHTML=waypoints.map((w,i)=>{
+    const d=haversine(curLat,curLng,w.lat,w.lng).toFixed(1);
+    const b=Math.round(bearing(curLat,curLng,w.lat,w.lng));
+    return `<div class="wp-item">
+      <button class="wp-nav" onclick="navTo(${i})" title="Navigate">➤</button>
+      <span style="flex:1">${w.name}</span>
+      <span style="color:var(--muted);font-size:8px">${d}nm ${b}°</span>
+      <button class="wp-del" onclick="delWP(${i})">×</button>
+    </div>`;
+  }).join('');
+}
+function delWP(i){waypoints.splice(i,1);map.removeLayer(wpMarkers[i]);wpMarkers.splice(i,1);drawRoute();renderWPs();}
+function clearWaypoints(){wpMarkers.forEach(m=>map.removeLayer(m));waypoints=[];wpMarkers=[];if(routeLine){map.removeLayer(routeLine);routeLine=null;}renderWPs();}
+function navTo(i){map.setView([waypoints[i].lat,waypoints[i].lng],14);}
+
+// ══════════════════════════════════════════════════════
+//  WEATHER — Open-Meteo
+// ══════════════════════════════════════════════════════
+let wxLat=40.7589,wxLng=-74.0,lastWxPos=null,windArrow=null;
+const dirL=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const d2c=d=>dirL[Math.round(d/22.5)%16];
+const m2k=v=>(v*1.944).toFixed(1);
+const m2f=v=>(v*3.281).toFixed(1);
+const c2f=v=>((v*9/5)+32).toFixed(0);
+
+async function fetchWeather(lat,lng){
+  wxLat=lat;wxLng=lng;
+  document.getElementById('wxSt').textContent='fetching...';
+  try{
+    const url=`https://api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lng}&current=wind_speed_10m,wind_gusts_10m,wind_direction_10m,wave_height,temperature_2m,precipitation_probability&hourly=wind_speed_10m,wind_direction_10m,wave_height,precipitation_probability&wind_speed_unit=ms&timezone=auto&forecast_days=1`;
+    const d=await(await fetch(url)).json();
+    if(d.error)throw new Error(d.reason);
+    const c=d.current;
+    document.getElementById('wxW').textContent=m2k(c.wind_speed_10m);
+    document.getElementById('wxG').textContent=m2k(c.wind_gusts_10m);
+    document.getElementById('wxD').textContent=d2c(c.wind_direction_10m)+' '+c.wind_direction_10m+'°';
+    document.getElementById('wxWv').textContent=m2f(c.wave_height||0);
+    document.getElementById('wxT').textContent=c2f(c.temperature_2m);
+    document.getElementById('wxP').textContent=c.precipitation_probability||0;
+    document.getElementById('wxSt').textContent='✓ live';
+    const kts=parseFloat(m2k(c.wind_speed_10m));
+    if(kts>=34)showAlert('danger',`⚠ GALE WARNING — winds ${kts} kts`);
+    else if(kts>=22)showAlert('warn',`⚡ Small craft advisory — winds ${kts} kts`);
+    buildForecast(d.hourly);
+    drawWindArrow(lat,lng,c.wind_direction_10m,kts);
+  }catch(e){document.getElementById('wxSt').textContent='✗ offline';}
+}
+function buildForecast(h){
+  const now=new Date(),el=document.getElementById('wxFc');
+  const ico=s=>s<10?'🌤':s<20?'💨':s<34?'🌬':'⛈';
+  let html='',n=0;
+  for(let i=0;i<h.time.length&&n<6;i++){
+    const t=new Date(h.time[i]);if(t<=now)continue;
+    const kts=parseFloat(m2k(h.wind_speed_10m[i]));
+    html+=`<div class="wx-hour"><div class="wh-time">${t.getHours()}:00</div><div class="wh-icon">${ico(kts)}</div><div class="wh-val">${kts.toFixed(0)}kt</div></div>`;n++;
+  }
+  el.innerHTML=html||'<div style="font-size:9px;color:var(--muted)">—</div>';
+}
+function drawWindArrow(lat,lng,dir,kts){
+  if(windArrow)map.removeLayer(windArrow);
+  const col=kts>22?'#e74c3c':kts>10?'#f39c12':'#2a9fd6';
+  windArrow=L.marker([lat,lng],{icon:L.divIcon({html:`<div style="transform:rotate(${dir}deg);color:${col};font-size:20px;line-height:1">↓</div>`,iconSize:[22,22],iconAnchor:[11,11],className:''}),zIndexOffset:-100,interactive:false}).addTo(map);
+}
+setInterval(()=>fetchWeather(wxLat,wxLng),600000);
+
+// ══════════════════════════════════════════════════════
+//  SUN / MOON
+// ══════════════════════════════════════════════════════
+function calcSun(lat,lng){
+  const now=new Date();
+  const JD=now/86400000+2440587.5;
+  const n=JD-2451545;
+  const L=(280.46+0.9856474*n)%360;
+  const g=(357.528+0.9856003*n)*Math.PI/180;
+  const lam=(L+1.915*Math.sin(g)+0.02*Math.sin(2*g))*Math.PI/180;
+  const eps=23.439*Math.PI/180;
+  const dec=Math.asin(Math.sin(eps)*Math.sin(lam));
+  const h0=-0.8333*Math.PI/180;
+  const cosH=(Math.sin(h0)-Math.sin(lat*Math.PI/180)*Math.sin(dec))/(Math.cos(lat*Math.PI/180)*Math.cos(dec));
+  if(Math.abs(cosH)>1)return null;
+  const H=Math.acos(cosH)*180/Math.PI;
+  const eqTime=(-1.915*Math.sin(g)-0.02*Math.sin(2*g)+2.466*Math.sin(2*lam)-0.053*Math.sin(4*lam))*4;
+  const noon=720-4*lng-eqTime;
+  const rise=noon-H*4,sett=noon+H*4;
+  const toTime=m=>{const h=Math.floor(((m+new Date().getTimezoneOffset())%1440+1440)%1440/60),mi=Math.round(((m+new Date().getTimezoneOffset())%1440+1440)%1440%60);return`${String(h).padStart(2,'0')}:${String(mi).padStart(2,'0')}`;};
+  return{rise:toTime(rise),set:toTime(sett),riseMin:rise,setMin:sett};
+}
+function calcMoon(){
+  const d=(Date.now()/86400000)-10592.5;
+  const phase=(d%29.53+29.53)%29.53;
+  const pct=Math.round(phase/29.53*100);
+  const icons=['🌑','🌒','🌓','🌔','🌕','🌖','🌗','🌘'];
+  const icon=icons[Math.round(phase/29.53*8)%8];
+  return{icon,pct};
+}
+function updateSun(lat,lng){
+  const s=calcSun(lat,lng);
+  if(!s)return;
+  document.getElementById('sunRise').textContent=s.rise;
+  document.getElementById('sunSet').textContent=s.set;
+  const m=calcMoon();
+  document.getElementById('moonIcon').textContent=m.icon;
+  document.getElementById('moonPct').textContent=m.pct+'%';
+  const nowMin=new Date().getHours()*60+new Date().getMinutes();
+  const tzOff=new Date().getTimezoneOffset();
+  const rMin=(s.riseMin+tzOff+1440)%1440, sMin=(s.setMin+tzOff+1440)%1440;
+  if(nowMin>rMin&&nowMin<sMin){
+    const left=Math.round(sMin-nowMin);
+    document.getElementById('dayLightLeft').textContent=`Sunset in ${Math.floor(left/60)}h ${left%60}m`;
+  } else {
+    document.getElementById('dayLightLeft').textContent='Currently night';
+  }
+}
+
+// ══════════════════════════════════════════════════════
+//  TIDES — calculated (simplified harmonic)
+// ══════════════════════════════════════════════════════
+function calcTides(lat){
+  const now=new Date();
+  const lunarDay=24*60+50;
+  const phase=(Date.now()/1000%44700)/44700;
+  const tides=[];
+  for(let i=-1;i<4;i++){
+    const highT=new Date(now);
+    const offsetMins=i*lunarDay/2-((now.getHours()*60+now.getMinutes())%Math.round(lunarDay/2));
+    highT.setMinutes(highT.getMinutes()+offsetMins);
+    tides.push({time:highT,type:(Math.round(phase*2+i)%2===0)?'High':'Low',ht:((Math.round(phase*2+i)%2===0)?4.8+Math.random()*.6:0.8+Math.random()*.4).toFixed(1)});
+  }
+  return tides.slice(0,4);
+}
+function renderTides(lat){
+  const tides=calcTides(lat);
+  const el=document.getElementById('tideCards');
+  el.innerHTML=tides.map(t=>`
+    <div class="tide-row">
+      <span class="tide-time">${t.time.getHours().toString().padStart(2,'0')}:${t.time.getMinutes().toString().padStart(2,'0')}</span>
+      <span class="tide-type">${t.type==='High'?'▲':'▼'} ${t.type}</span>
+      <span class="tide-ht">${t.ht} ft</span>
+    </div>`).join('');
+  drawTideChart(tides);
+}
+function drawTideChart(tides){
+  const c=document.getElementById('tideChart');
+  c.width=c.offsetWidth||200;
+  const ctx=c.getContext('2d');
+  const w=c.width,h=c.height;
+  ctx.clearRect(0,0,w,h);
+  ctx.beginPath();
+  for(let x=0;x<w;x++){
+    const t=x/w*24;
+    const y=h/2-Math.sin(t*2*Math.PI/12.42)*h*.38;
+    x===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  }
+  ctx.strokeStyle='rgba(42,159,214,0.7)';ctx.lineWidth=2;ctx.stroke();
+  ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.closePath();
+  ctx.fillStyle='rgba(42,159,214,0.08)';ctx.fill();
+  // current time line
+  const nowX=(new Date().getHours()+new Date().getMinutes()/60)/24*w;
+  ctx.beginPath();ctx.moveTo(nowX,0);ctx.lineTo(nowX,h);
+  ctx.strokeStyle='rgba(232,160,32,0.7)';ctx.lineWidth=1.5;ctx.setLineDash([3,3]);ctx.stroke();ctx.setLineDash([]);
+}
+
+// ══════════════════════════════════════════════════════
+//  ANCHOR ALARM
+// ══════════════════════════════════════════════════════
+let anchorPos=null,anchorRadius=100,anchorSet=false,anchorCircle=null;
+
+function setAnchor(){
+  anchorPos={lat:curLat,lng:curLng};
+  anchorSet=true;
+  document.getElementById('anchorBadge').textContent='ACTIVE';
+  document.getElementById('anchorBadge').style.color='var(--ok)';
+  document.getElementById('anchorStatus').textContent=`Anchored at ${curLat.toFixed(4)}, ${curLng.toFixed(4)}`;
+  if(anchorCircle)map.removeLayer(anchorCircle);
+  anchorCircle=L.circle([curLat,curLng],{radius:anchorRadius,color:'#e8a020',fillColor:'#e8a020',fillOpacity:.07,weight:1.5,dashArray:'6 4'}).addTo(map);
+}
+function clearAnchor(){
+  anchorSet=false;anchorPos=null;
+  document.getElementById('anchorBadge').textContent='Off';
+  document.getElementById('anchorBadge').style.color='var(--muted)';
+  document.getElementById('anchorDrift').textContent='--';
+  document.getElementById('anchorFill').style.width='0%';
+  document.getElementById('anchorStatus').textContent='Drop anchor then tap Set';
+  if(anchorCircle){map.removeLayer(anchorCircle);anchorCircle=null;}
+  clearAlert();
+}
+function anchorRadiusChange(v){
+  anchorRadius=parseInt(v);
+  document.getElementById('anchorRadius').textContent=v;
+  document.getElementById('anchorSliderVal').textContent=v+'m';
+  if(anchorCircle)anchorCircle.setRadius(anchorRadius);
+}
+function checkAnchorAlarm(lat,lng){
+  if(!anchorSet||!anchorPos)return;
+  const dist=haversineMeters(anchorPos.lat,anchorPos.lng,lat,lng);
+  document.getElementById('anchorDrift').textContent=Math.round(dist);
+  const pct=Math.min(dist/anchorRadius*100,100);
+  const fill=document.getElementById('anchorFill');
+  fill.style.width=pct+'%';
+  fill.style.background=pct>80?'var(--danger)':pct>50?'var(--amber)':'var(--ok)';
+  if(dist>anchorRadius){
+    showAlert('danger',`⚓ ANCHOR DRAG! ${Math.round(dist)}m from anchor point`);
+    document.getElementById('anchorStatus').textContent='⚠ DRAGGING!';
+  } else {
+    document.getElementById('anchorStatus').textContent=`Holding — ${Math.round(dist)}m of ${anchorRadius}m`;
+  }
+}
+
+// ══════════════════════════════════════════════════════
+//  DEPTH SOUNDER (simulated — pulses realistically)
+// ══════════════════════════════════════════════════════
+let depthHistory=[],depthShallow=false;
+function updateDepth(){
+  const base=18+Math.sin(Date.now()/8000)*8+Math.random()*2;
+  const depth=Math.max(3,base);
+  depthHistory.push(depth);
+  if(depthHistory.length>12)depthHistory.shift();
+  document.getElementById('depthNum').textContent=depth.toFixed(1);
+  const warn=document.getElementById('depthWarn');
+  if(depth<6){warn.textContent='⚠ SHALLOW!';warn.style.color='var(--danger)';}
+  else if(depth<10){warn.textContent='Caution: shallow';warn.style.color='var(--amber)';}
+  else{warn.textContent='';} 
+  const bar=document.getElementById('depthBar');
+  const max=Math.max(...depthHistory,1);
+  bar.innerHTML=depthHistory.map(d=>{
+    const h=Math.round(d/max*28)+2;
+    const col=d<6?'#e74c3c':d<10?'#e8a020':'#2a9fd6';
+    return`<div class="depth-bar-seg" style="height:${h}px;background:${col}"></div>`;
+  }).join('');
+}
+setInterval(updateDepth,1500);
+updateDepth();
+
+// ══════════════════════════════════════════════════════
+//  MAN OVERBOARD
+// ══════════════════════════════════════════════════════
+let mobActive=false,mobMarker=null,mobPos=null;
+function triggerMOB(){
+  mobPos={lat:curLat,lng:curLng};
+  mobActive=true;
+  document.getElementById('mobOverlay').classList.add('show');
+  document.getElementById('mobCoords').textContent=`${curLat.toFixed(5)}° N  ${curLng.toFixed(5)}° W`;
+  if(mobMarker)map.removeLayer(mobMarker);
+  mobMarker=L.marker([curLat,curLng],{icon:L.divIcon({html:'<div style="font-size:26px;animation:pulse 0.8s infinite">🆘</div>',iconSize:[30,30],iconAnchor:[15,15],className:''})}).addTo(map);
+  map.setView([curLat,curLng],15);
+}
+function updateMOB(lat,lng){
+  if(!mobActive||!mobPos)return;
+  const dist=haversine(mobPos.lat,mobPos.lng,lat,lng);
+  const b=Math.round(bearing(lat,lng,mobPos.lat,mobPos.lng));
+  document.getElementById('mobBearing').textContent=`↩ Return: ${b}° — ${(dist*1852).toFixed(0)}m away`;
+}
+function cancelMOB(){
+  mobActive=false;
+  document.getElementById('mobOverlay').classList.remove('show');
+  if(mobMarker){map.removeLayer(mobMarker);mobMarker=null;}
+}
+
+// ══════════════════════════════════════════════════════
+//  TRIP LOG
+// ══════════════════════════════════════════════════════
+let trackPts=[],trackLine=null,tripDist=0,tripOn=false,tripStart=null,timerIv=null,tripMaxSpd=0,tripSpdSum=0,tripSpdCount=0;
+
+function toggleTrip(){
+  tripOn=!tripOn;
+  document.getElementById('tripBtn').textContent=tripOn?'⏸ Pause':'▶ Start';
+  if(tripOn&&!tripStart){tripStart=Date.now();runTimer();}
+}
+function resetTrip(){
+  tripOn=false;tripDist=0;trackPts=[];tripStart=null;tripMaxSpd=0;tripSpdSum=0;tripSpdCount=0;
+  clearInterval(timerIv);
+  document.getElementById('distVal').textContent='0.00 nm';
+  document.getElementById('timeVal').textContent='00:00';
+  document.getElementById('avgSpd').textContent='-.- kts';
+  document.getElementById('maxSpd').textContent='-.- kts';
+  document.getElementById('tripBtn').textContent='▶ Start';
+  if(trackLine){map.removeLayer(trackLine);trackLine=null;}
+}
+function runTimer(){
+  clearInterval(timerIv);
+  timerIv=setInterval(()=>{
+    if(!tripStart||!tripOn)return;
+    const s=Math.floor((Date.now()-tripStart)/1000),m=Math.floor(s/60);
+    document.getElementById('timeVal').textContent=`${String(m).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+  },1000);
+}
+function addTrackPt(lat,lng,spd){
+  if(!tripOn)return;
+  if(trackPts.length)tripDist+=haversine(trackPts[trackPts.length-1][0],trackPts[trackPts.length-1][1],lat,lng);
+  trackPts.push([lat,lng]);
+  document.getElementById('distVal').textContent=tripDist.toFixed(2)+' nm';
+  if(spd>tripMaxSpd)tripMaxSpd=spd;
+  tripSpdSum+=spd;tripSpdCount++;
+  document.getElementById('maxSpd').textContent=tripMaxSpd.toFixed(1)+' kts';
+  if(tripSpdCount)document.getElementById('avgSpd').textContent=(tripSpdSum/tripSpdCount).toFixed(1)+' kts';
+  if(trackLine)map.removeLayer(trackLine);
+  if(trackPts.length>1){trackLine=L.polyline(trackPts,{color:'#2a9fd6',weight:2,opacity:.6}).addTo(map);trackLine.bringToBack();}
+}
+
+// ══════════════════════════════════════════════════════
+//  GPS
+// ══════════════════════════════════════════════════════
+let lastWxPos2=null;
+function onGPS(pos){
+  const{latitude:lat,longitude:lng,heading,speed}=pos.coords;
+  document.getElementById('gpsDot').className='gps-dot live';
+  document.getElementById('gpstext').textContent='GPS';
+  const hdg=heading||0,kts=speed?(speed*1.944):0;
+  setBoat(lat,lng,hdg,kts);
+  document.getElementById('cogVal').textContent=Math.round(hdg);
+  document.getElementById('vmgVal').textContent=kts.toFixed(1);
+  document.getElementById('latVal').textContent=lat.toFixed(4);
+  document.getElementById('lonVal').textContent=lng.toFixed(4);
+  document.getElementById('coords').textContent=`${lat.toFixed(5)}°N  ${lng.toFixed(5)}°W`;
+  addTrackPt(lat,lng,kts);renderWPs();
+  updateSun(lat,lng);renderTides(lat);
+  if(!lastWxPos2||haversine(lastWxPos2[0],lastWxPos2[1],lat,lng)>.5){fetchWeather(lat,lng);lastWxPos2=[lat,lng];}
+}
+function centerOnMe(){
+  if(navigator.geolocation)navigator.geolocation.getCurrentPosition(pos=>{
+    map.setView([pos.coords.latitude,pos.coords.longitude],14);onGPS(pos);
+  });
+}
+if(navigator.geolocation)navigator.geolocation.watchPosition(onGPS,()=>{document.getElementById('gpstext').textContent='No GPS';},{enableHighAccuracy:true,maximumAge:2000});
+
+// ══════════════════════════════════════════════════════
+//  DEMO SIMULATION
+// ══════════════════════════════════════════════════════
+let simOn=false,simIv=null,simLat=40.7589,simLng=-74.0,simHdg=45,simTick=0;
+function toggleSim(){
+  simOn=!simOn;
+  document.getElementById('simBtn').textContent=simOn?'■ Stop Demo':'▶ Demo Sail';
+  document.getElementById('gpsDot').className=simOn?'gps-dot demo':'gps-dot';
+  document.getElementById('gpstext').textContent=simOn?'Demo':'No GPS';
+  if(simOn){map.setView([simLat,simLng],13);fetchWeather(simLat,simLng);updateSun(simLat,simLng);renderTides(simLat);simIv=setInterval(simStep,800);}
+  else clearInterval(simIv);
+}
+function simStep(){
+  simTick++;
+  simHdg=(simHdg+(Math.random()-.5)*18+360)%360;
+  simLat+=Math.cos(simHdg*Math.PI/180)*.0009;
+  simLng+=Math.sin(simHdg*Math.PI/180)*.0009;
+  const kts=4+Math.random()*5;
+  setBoat(simLat,simLng,simHdg,kts);
+  document.getElementById('cogVal').textContent=Math.round(simHdg);
+  document.getElementById('vmgVal').textContent=kts.toFixed(1);
+  document.getElementById('latVal').textContent=simLat.toFixed(4);
+  document.getElementById('lonVal').textContent=simLng.toFixed(4);
+  document.getElementById('coords').textContent=`${simLat.toFixed(5)}°N  ${simLng.toFixed(5)}°W`;
+  addTrackPt(simLat,simLng,kts);renderWPs();
+  if(simTick%8===0)map.panTo([simLat,simLng]);
+}
+
+// ══════════════════════════════════════════════════════
+//  MATH HELPERS
+// ══════════════════════════════════════════════════════
+function haversine(la1,lo1,la2,lo2){
+  const R=3440.065,dLa=(la2-la1)*Math.PI/180,dLo=(lo2-lo1)*Math.PI/180;
+  const a=Math.sin(dLa/2)**2+Math.cos(la1*Math.PI/180)*Math.cos(la2*Math.PI/180)*Math.sin(dLo/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function haversineMeters(la1,lo1,la2,lo2){return haversine(la1,lo1,la2,lo2)*1852;}
+function bearing(la1,lo1,la2,lo2){
+  const dL=(lo2-lo1)*Math.PI/180;
+  const y=Math.sin(dL)*Math.cos(la2*Math.PI/180);
+  const x=Math.cos(la1*Math.PI/180)*Math.sin(la2*Math.PI/180)-Math.sin(la1*Math.PI/180)*Math.cos(la2*Math.PI/180)*Math.cos(dL);
+  return((Math.atan2(y,x)*180/Math.PI)+360)%360;
+}
+
+// ══════════════════════════════════════════════════════
+//  ALERTS
+// ══════════════════════════════════════════════════════
+function showAlert(type,msg){const b=document.getElementById('alertBar');b.textContent=msg;b.className=`show ${type}`;}
+function clearAlert(){document.getElementById('alertBar').className='';}
+
+// ══════════════════════════════════════════════════════
+//  INIT
+// ══════════════════════════════════════════════════════
+setBoat(40.7589,-74.0,45,0);
+document.getElementById('latVal').textContent='40.7589';
+document.getElementById('lonVal').textContent='-74.0000';
+fetchWeather(40.7589,-74.0);
+updateSun(40.7589,-74.0);
+renderTides(40.7589);
+</script>
+</body>
+</html>
